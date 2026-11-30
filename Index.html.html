@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Crop Planting Calendar</title>
+<style>
+:root{--bg:#f3f8f2;--card:#fff;--text:#1d2b1f;--muted:#5b6b5e;--green:#2e7d32;--green-d:#1b5e20;--line:#d5e3d3;--on:#fff;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121a13;--card:#1b261c;--text:#e8f1e8;--muted:#9fb3a1;--green:#66bb6a;--green-d:#81c784;--line:#2e3f30;--on:#0f1a10;color-scheme:dark}}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:1.4rem;margin:0;color:var(--green-d)}
+.lang button{padding:8px 12px;border:1px solid var(--green);background:transparent;color:var(--green);font-weight:600;cursor:pointer}
+.lang button:first-child{border-radius:10px 0 0 10px}.lang button:last-child{border-radius:0 10px 10px 0}
+.lang button.on{background:var(--green);color:var(--on)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px}
+label{display:block;font-weight:600;margin-bottom:8px}
+.crops{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
+.crops button{min-height:56px;font-size:1.05rem;border:2px solid var(--line);background:var(--card);color:var(--text);border-radius:12px;cursor:pointer}
+.crops button.on{border-color:var(--green);background:var(--green);color:var(--on);font-weight:700}
+input[type=date]{width:100%;font-size:1.05rem;padding:12px;border:2px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);box-sizing:border-box}
+.go{width:100%;margin-top:16px;min-height:54px;font-size:1.1rem;font-weight:700;border:0;border-radius:12px;background:var(--green);color:var(--on);cursor:pointer}
+.err{color:#c62828;margin:10px 0 0;min-height:1em}
+h2{font-size:1.2rem;margin:0 0 4px;color:var(--green-d)}
+h3{font-size:1.1rem;margin:18px 0 6px}
+.step{border-left:5px solid var(--green);padding:6px 12px;margin:10px 0;background:var(--bg);border-radius:0 10px 10px 0}
+.step .d{font-weight:700;color:var(--green-d)}
+.step .n{display:block;color:var(--muted);font-size:.92rem}
+.copy{width:100%;min-height:48px;margin-top:10px;border:2px solid var(--green);background:transparent;color:var(--green);font-weight:700;font-size:1rem;border-radius:12px;cursor:pointer}
+.note{color:var(--muted);font-size:.85rem;margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1 id="title"></h1>
+  <div class="lang"><button id="en" class="on">EN</button><button id="rw">RW</button></div>
+</header>
+
+<div class="card">
+  <label id="l-crop"></label>
+  <div class="crops" id="crops"></div>
+  <label id="l-date" for="date"></label>
+  <input type="date" id="date">
+  <button class="go" id="go"></button>
+  <p class="err" id="err"></p>
+</div>
+
+<div class="card" id="result" hidden>
+  <h2 id="res-title"></h2>
+  <div id="list"></div>
+  <button class="copy" id="copy"></button>
+  <p class="note" id="note"></p>
+</div>
+</main>
+
+<script>
+/* ========== 1. TIMING TABLE: edit these numbers (days after planting) ==========
+   key = which activity, day = days after planting, to = latest day (for ranges).
+   Rice: use the date you transplant the seedlings as the planting date.
+   These are starting values. Check them against RICA notes or RAB guidelines. */
+const CROPS = {
+  maize:      { icon: "🌽", steps: [
+    { key: "weed", n: 1, day: 21 },
+    { key: "fert", n: 1, day: 30 },
+    { key: "weed", n: 2, day: 42 },
+    { key: "harv", day: 120, to: 150 } ]},
+  beans:      { icon: "🫘", steps: [
+    { key: "fert", n: 1, day: 0 },
+    { key: "weed", n: 1, day: 14 },
+    { key: "weed", n: 2, day: 35 },
+    { key: "harv", day: 70, to: 90 } ]},
+  groundnuts: { icon: "🥜", steps: [
+    { key: "fert", n: 1, day: 0 },
+    { key: "weed", n: 1, day: 14 },
+    { key: "weed", n: 2, day: 35 },
+    { key: "harv", day: 100, to: 130 } ]},
+  cassava:    { icon: "🍠", steps: [
+    { key: "weed", n: 1, day: 30 },
+    { key: "fert", n: 1, day: 30 },
+    { key: "weed", n: 2, day: 75 },
+    { key: "harv", day: 270, to: 360 } ]},
+  rice:       { icon: "🌾", steps: [
+    { key: "fert", n: 1, day: 0 },
+    { key: "weed", n: 1, day: 14 },
+    { key: "fert", n: 2, day: 21 },
+    { key: "weed", n: 2, day: 35 },
+    { key: "fert", n: 3, day: 45 },
+    { key: "harv", day: 100, to: 120 } ]}
+};
+
+/* ========== 2. TEXT: English and Kinyarwanda ========== */
+const T = {
+  en: {
+    title: "Crop Planting Calendar", crop: "1. Choose crop(s)", date: "2. Choose planting date",
+    go: "Show My Schedule", errCrop: "Please choose at least one crop.", errDate: "Please choose a planting date.",
+    res: "Your Crop Schedule", copy: "Copy schedule", copied: "Copied!",
+    note: "Starting guide only. Confirm timings with your agronomist or RAB guidelines. For rice, use the transplanting date.",
+    crops: { maize: "Maize", beans: "Beans", groundnuts: "Groundnuts", cassava: "Cassava", rice: "Rice" },
+    ord: ["", "First", "Second", "Third"],
+    weedName: "weeding", weedNote: "Remove weeds and protect young crops.",
+    fertName: "Fertilizer application", harvName: "Expected harvest",
+    fertNote: { maize: "Apply fertilizer according to the recommendation.",
+      beans: "Apply basal fertilizer (e.g. DAP) at planting.",
+      groundnuts: "Apply basal fertilizer at planting. Do not over-apply nitrogen.",
+      cassava: "Apply fertilizer (e.g. NPK) when soil is moist.",
+      rice: ["Apply basal fertilizer (e.g. DAP) at transplanting.", "Top-dress with urea at tillering.", "Top-dress with urea at panicle initiation."] },
+    harvNote: "Harvest when the crop is mature and dry.", between: "",
+    months: ["January","February","March","April","May","June","July","August","September","October","November","December"]
+  },
+  rw: {
+    title: "Kalendari yo Gutera Imyaka", crop: "1. Hitamo igihingwa", date: "2. Hitamo itariki yo gutera",
+    go: "Erekana gahunda yanjye", errCrop: "Hitamo nibura igihingwa kimwe.", errDate: "Hitamo itariki yo gutera.",
+    res: "Gahunda y’igihingwa cyawe", copy: "Kopora gahunda", copied: "Byakoporowe!",
+    note: "Ni inama y’ibanze gusa. Emeza amatariki n’umujyanama w’ubuhinzi cyangwa amabwiriza ya RAB. Ku muceri, koresha itariki yo gutera imbuto zimaze kumera.",
+    crops: { maize: "Ibigori", beans: "Ibishyimbo", groundnuts: "Ubunyobwa", cassava: "Imyumbati", rice: "Umuceri" },
+    ord: ["", "bwa mbere", "bwa kabiri", "bwa gatatu"],
+    weedName: "Kubagara", weedNote: "Kura ibyatsi kandi urinde ibihingwa bikiri bito.",
+    fertName: "Gushyira ifumbire", harvName: "Isarura riteganyijwe",
+    fertNote: { maize: "Shyira ifumbire ukurikije amabwiriza.",
+      beans: "Shyira ifumbire y’ibanze (urugero DAP) igihe utera.",
+      groundnuts: "Shyira ifumbire y’ibanze igihe utera. Wirinde gushyiramo azote nyinshi.",
+      cassava: "Shyira ifumbire (urugero NPK) ubutaka bufite ubuhehere.",
+      rice: ["Shyira ifumbire y’ibanze (urugero DAP) igihe utera.", "Ongeramo Urea igihe umuceri utangiye kumera amashami.", "Ongeramo Urea igihe umuceri utangiye gukora ibishyimbo by’urumuri."] },
+    harvNote: "Sarura igihingwa cyeze kandi cyumye."
+  }
+};
+
+/* ========== 3. APP LOGIC ========== */
+let lang = "en", picked = ["maize"], lastText = "";
+const $ = id => document.getElementById(id);
+
+function fmt(d) { return d.getDate() + " " + T[lang].months[d.getMonth()] + " " + d.getFullYear(); }
+function addDays(s, n) { const d = new Date(s); d.setDate(d.getDate() + n); return d; }
+function today() { const d = new Date(), z = x => String(x).padStart(2, "0"); return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); }
+
+function drawCrops() {
+  $("crops").innerHTML = "";
+  Object.keys(CROPS).forEach(k => {
+    const b = document.createElement("button");
+    b.textContent = CROPS[k].icon + " " + T[lang].crops[k];
+    if (picked.includes(k)) b.className = "on";
+    b.onclick = () => {
+      picked = picked.includes(k) ? picked.filter(x => x !== k) : picked.concat(k);
+      drawCrops(); if (!$("result").hidden) show();
+    };
+    $("crops").appendChild(b);
+  });
+}
+
+function drawLabels() {
+  const t = T[lang];
+  document.documentElement.lang = lang;
+  $("title").textContent = t.title; $("l-crop").textContent = t.crop; $("l-date").textContent = t.date;
+  $("go").textContent = t.go; $("res-title").textContent = "📅 " + t.res;
+  $("copy").textContent = t.copy; $("note").textContent = t.note;
+  $("en").className = lang === "en" ? "on" : ""; $("rw").className = lang === "rw" ? "on" : "";
+  drawCrops();
+}
+
+function stepText(crop, s) {
+  const t = T[lang], c = CROPS[crop];
+  if (s.key === "weed") {
+    const name = lang === "en" ? t.ord[s.n] + " " + t.weedName : t.weedName + " " + t.ord[s.n];
+    return ["🌱 " + name, t.weedNote];
+  }
+  if (s.key === "fert") {
+    const f = t.fertNote[crop];
+    return ["🌿 " + t.fertName, Array.isArray(f) ? f[s.n - 1] : f];
+  }
+  return [c.icon + " " + t.harvName, t.harvNote];
+}
+
+function show() {
+  const t = T[lang], val = $("date").value;
+  if (!picked.length) { $("err").textContent = t.errCrop; $("result").hidden = true; return; }
+  if (!val) { $("err").textContent = t.errDate; $("result").hidden = true; return; }
+  $("err").textContent = "";
+  const p = val.split("-"), start = new Date(+p[0], +p[1] - 1, +p[2]);
+  let html = "", lines = ["📅 " + t.res + " (" + fmt(start) + ")"];
+  Object.keys(CROPS).filter(k => picked.includes(k)).forEach(k => {
+    html += "<h3>" + CROPS[k].icon + " " + t.crops[k] + "</h3>";
+    lines.push("", CROPS[k].icon + " " + t.crops[k]);
+    CROPS[k].steps.forEach(s => {
+      const when = s.to ? fmt(addDays(start, s.day)) + " – " + fmt(addDays(start, s.to)) : fmt(addDays(start, s.day));
+      const x = stepText(k, s);
+      html += "<div class='step'><span class='d'>📅 " + when + "</span><b> " + x[0] + "</b><span class='n'>" + x[1] + "</span></div>";
+      lines.push(when + " | " + x[0] + ": " + x[1]);
+    });
+  });
+  $("list").innerHTML = html; $("result").hidden = false; lastText = lines.join("\n");
+}
+
+$("date").value = today();
+$("go").onclick = show;
+$("date").onchange = () => { if (!$("result").hidden) show(); };
+$("en").onclick = () => { lang = "en"; drawLabels(); if (!$("result").hidden) show(); };
+$("rw").onclick = () => { lang = "rw"; drawLabels(); if (!$("result").hidden) show(); };
+$("copy").onclick = () => {
+  const done = () => { $("copy").textContent = T[lang].copied; setTimeout(() => $("copy").textContent = T[lang].copy, 1500); };
+  try { navigator.clipboard.writeText(lastText).then(done, done); } catch (e) { done(); }
+};
+drawLabels();
+</script>
+</body>
+</html>
